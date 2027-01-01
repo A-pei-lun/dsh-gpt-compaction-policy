@@ -1,17 +1,21 @@
 {
   "name": "dsh-gpt-compaction-policy",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "repository": { "type": "git", "url": "git+https://github.com/A-pei-lun/dsh-gpt-compaction-policy.git" },
   "homepage": "https://github.com/A-pei-lun/dsh-gpt-compaction-policy#readme",
-  "description": "GPT 自动压缩策略 · 85% 触发，保留 16% 近期原始消息。按依赖自检，异常时停用策略并报告。",
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "description": "GPT 自动压缩策略 · 85% 触发，保留 16% 近期原始消息。按会话诊断实际引擎，同步上下文卡片的触发线。",
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-session-panel"] }
+  },
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["cordis.patch.yml", "index.js", "policy.js", "locale/*.json", "icon.svg", "README.md"]
+  "files": ["cordis.patch.yml", "index.js", "policy.js", "diagnostics.js", "client.js", "locale/*.json", "icon.svg", "README.md"]
 }

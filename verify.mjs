@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { controller } from './index.js'
+import { definition, resolveBudget } from './diagnostics.js'
 import { NAME, PRESET, ENGINE, SETTINGS, backend, compose, inspectHost, routesFor } from './policy.js'
 
 const {DSH_INSTALL_DIR:install,DSH_PROFILE_DIR:profile,DSH_HOME:home}=process.env
@@ -16,6 +17,9 @@ const {schema,parse}=inspectHost(anchor)
 const pkg=JSON.parse(readFileSync(new URL('./package.json',import.meta.url)))
 assert.equal(pkg.engines?.dsh,undefined)
 assert.equal(pkg.name,NAME)
+assert.equal(pkg.exports['./client'], './client.js')
+assert.equal(pkg.dsh.client.platform, 'web')
+for (const name of ['index.js','policy.js','client.js','diagnostics.js','cordis.patch.yml','icon.svg','locale/*.json']) assert.ok(pkg.files.includes(name))
 assert.deepEqual(parse(readFileSync(new URL('./cordis.patch.yml',import.meta.url),'utf8')),[{insert:[{id:NAME,name:NAME}]}])
 for(const lang of ['zh','en']) assert.ok(JSON.parse(readFileSync(new URL(`./locale/${lang}.json`,import.meta.url))).meta.description.includes('85%'))
 const names=boot.readProfileManifest('dsh',profile).dsh.profile.bundles
@@ -42,6 +46,8 @@ for(const orig of presets){
     for(const [out,tail] of [[0,80000],[32768,74757],[128000,59520]]){
       const spec=native.resolveCompactSpec(policy,500000,out)
       assert.deepEqual([spec.thresholdTokens,spec.retainTokens,spec.quoteTokens],[425000,tail,0])
+      const live=resolveBudget(cfg,{...target,window:500000,output:out})
+      assert.deepEqual([live.threshold,live.retained],[spec.thresholdTokens,spec.retainTokens])
     }
   }
   for(const t of others)assert.deepEqual(native.resolveTargetPolicy(cfg,t),native.resolveTargetPolicy(defaults,t))
@@ -95,3 +101,49 @@ function setup(){
   const s=setup();await s.guard.run();const changed={...s.rows[0].options.config,name:'User changes'};s.rows[0].fiber.rawConfig=changed;await s.guard.close();assert.equal(s.rows[0].fiber.rawConfig,changed)
 }
 console.log('OK: unrelated version, native rule math, no duplication, route refresh, removal, code change, API change, rollback, disposal, concurrent edits')
+
+// A live old revision must never inherit the new agent's reading, even on
+// exactly the same provider and model. The view must not expose request bodies.
+{
+  const {z}=createRequire(cli.resolve('@deepseek-ai/dsh-web-app/package.json'))('zod')
+  const route={provider:'example',model:'gpt-7'}
+  const config=native.resolveConfig({modelPolicies:[{...route,...SETTINGS}]})
+  const entries=new Map(['old','new'].map(id=>[id,{ctx:{id},engine:{config:id==='old'?defaults:config,compactIfNeeded(){}}}]))
+  const services={agents:{get:id=>entries.get(id)},agentPresets:{serviceFor(agent,key){assert.equal(key,'compaction');return agent.engine},composedPreset:ctx=>ctx.id}}
+  const d=definition({get:key=>services[key]},z)
+  const head={type:'request/header',data:{header:{config:{...route,maxTokens:32768},tools:[{name:'not-exposed'}]}}}
+  const context={type:'request/context',data:{...route,contextWindow:500000}}
+  const start=id=>d.apply(d.init({id}),head)
+  const state=id=>d.apply(start(id),context)
+  const read=d.wire.view
+  const current=state('new'), old=state('old')
+  assert.equal(read(start('new')).status,'pending')
+  assert.equal(read(state('offline')).status,'unbound')
+  assert.deepEqual(d.stateSchema.parse(current),current)
+  assert.equal(read(current).status,'bound')
+  assert.equal(read(current).preset,'new')
+  assert.equal(read(current).threshold,425000)
+  assert.equal(read(current).retained,74757)
+  assert.equal(read(old).threshold,450000)
+  assert.equal(read(old).policy.retainTail,false)
+  assert.equal(read(current),read(current))
+  assert.equal(d.apply(current,{type:'assistant/message'}),current)
+  assert.ok(!JSON.stringify([current,read(current)]).includes('not-exposed'))
+  assert.equal(read(d.apply(current,{type:'request/header',data:{header:{config:{...route,model:'other'}}}})),null)
+  assert.equal(read(d.apply(current,{type:'request/context',data:{...route,provider:'elsewhere'}})),null)
+  assert.equal(resolveBudget(config,{...current,provider:'elsewhere'}).threshold,450000)
+  const limited=native.resolveConfig({retainTail:true,retainTokens:100,thresholdRatio:0.9,headroomTokens:100000})
+  const capped=resolveBudget(limited,current)
+  const expected=native.resolveCompactSpec(native.resolveTargetPolicy(limited,route),current.window,current.output)
+  assert.deepEqual([capped.threshold,capped.retained],[expected.thresholdTokens,expected.retainTokens])
+  assert.equal(resolveBudget(config,{...current,window:12000}),null)
+  assert.equal(resolveBudget(config,{...current,output:500000}),null)
+  assert.equal(resolveBudget(native.resolveConfig({auto:false}),current).policy.autoEnabled,false)
+  entries.get('new').engine.config=defaults
+  assert.equal(read(current).threshold,450000)
+  entries.get('new').engine=null
+  assert.equal(read(current).status,'unavailable')
+  entries.delete('new')
+  assert.equal(read(current).status,'unbound')
+  console.log('OK: isolated old/new engine, resume, missing agent, route changes, output reservation, safety margin, direct retention, opt-out')
+}

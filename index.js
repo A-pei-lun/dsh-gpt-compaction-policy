@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { NAME, PRESET, ENGINE, backend, compose, inspectHost, routesFor, requireContract, Incompatible } from './policy.js'
+import { registerDiagnostics } from './diagnostics.js'
 
 export const inject = ['loader', 'profileContext']
 const checkout=existsSync(new URL('./.git',import.meta.url))
@@ -148,6 +149,7 @@ export function controller(ctx, write=publish, inspect=inspectHost) {
 
 export function apply(ctx) {
   const guard=controller(ctx)
+  registerDiagnostics(ctx)
   let queued, busy, closed=false, again=false
   function request() {
     if (closed || queued) return
