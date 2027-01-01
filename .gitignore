@@ -1,0 +1,7 @@
+node_modules/
+SELF-CHECK.local.md
+.report-*.tmp
+*.log
+*.tgz
+.env
+.env.*

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GPT automatic compaction",
+    "description": "New agents on configured GPT routes compact at 85% and keep recent messages with a 16% message budget. Checks the compaction engine and preset interfaces at startup, activation and model changes instead of pinning DSH. Changes to watched files or incompatible interfaces disable the policy. See Overview for the latest report."
+  }
+}

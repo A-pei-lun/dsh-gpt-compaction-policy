@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-gpt-compaction-policy
+      name: dsh-gpt-compaction-policy
